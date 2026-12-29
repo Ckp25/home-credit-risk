@@ -266,6 +266,7 @@ TODO: write what this means in my own words.
 MODEL vs POLICY:
 The model estimates the risk. Policy decides what to do about it.
 Protected traits stay out in both directions, so not to reject someone and not to favour them either.
+Age is the one exception, see DAYS_BIRTH for the rule.
 
 PLAN FOR THE MEMO:
 One table comparing model versions on Gini and on the approval gap between men and women. Nothing measured yet.
