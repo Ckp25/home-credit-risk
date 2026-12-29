@@ -5,6 +5,14 @@ These two are id and target.
 
 All numbers here are from application_train (307,511 rows).
 
+QUICK REASONS TO DROP A COLUMN:
+1. No variation, almost everyone has the same value.
+2. No difference in default between the groups.
+3. It duplicates another column.
+
+HOW I'M WORKING:
+Explore in pandas, rewrite one analysis a day in SQL, and keep SQL for the final feature files.
+
 TARGET, more detail:
 Checked: the wording in the data dictionary. 1 means the client paid more than X days late on at least one of the first Y installments. So it's not "never repaid".
 TODO: write my own one line definition of default here.
@@ -151,5 +159,120 @@ Age explains part of it. EMI vs income doesn't, it's 0.15 to 0.16 for every type
 Housing still matters inside each age group, so leaning towards keeping it.
 Careful: the two age bands are wide, and I haven't checked how many people are in each one. Also "House / apartment" doesn't say the person owns it.
 
-NEXT:
-DAYS_EMPLOYED in bands, inside age groups.
+JOB LENGTH vs AGE:
+Default % by age and years in current job. 55,374 people without a job are left out.
+
+| age | under 2 | 2 to 5 | 5 to 10 | 10+ |
+|---|---|---|---|---|
+| 18-24 | 12.8 | 11.7 | 11.3 | empty |
+| 25-34 | 12.3 | 11.6 | 8.5 | 7.0 |
+| 35-44 | 11.0 | 9.7 | 7.2 | 5.7 |
+| 45-54 | 9.7 | 8.5 | 6.6 | 4.8 |
+| 55+ | 7.0 | 7.3 | 5.6 | 3.6 |
+
+My reading:
+- left to right (same age, longer job): default falls. Only exception is 55+, 7.0 to 7.3.
+- top to bottom (same job length, older): default falls.
+- diagonals from upper right to lower left look similar, but that's not a rule.
+
+From 25 up, 10+ years in a job roughly halves the default rate compared to under 2 years. The effect is similar at each age, so probably no interaction term needed.
+Leaning: keep both.
+Idea to test: years_employed / age.
+
+Pandas gotcha: pd.NA turned the column into object dtype and broke pd.cut. Use np.nan for number columns.
+
+OWN_CAR_AGE:
+Blank means no car.
+Found: default climbs with car age, from about 5 to 6% (2 to 7 years) to about 9% (over 12 years).
+I picked 10 years as the cutoff:
+- newer car (10 or less): 6.0% (58,307)
+- older car: 8.8% (42,936)
+- no car: 8.5% (202,924)
+- 60+ years: 8.4% (3,344). Age unclear, they pile up near 64. Maybe a placeholder, not explained.
+
+So an old car is about the same as no car.
+Leaning: one feature, has_newer_car, instead of FLAG_OWN_CAR and OWN_CAR_AGE.
+Still open: is it the car, or just income?
+
+CONTACT FLAGS:
+- FLAG_MOBIL: only one zero.
+- FLAG_CONT_MOBILE: 574 zeros, no difference in default.
+- FLAG_EMAIL: 7.9% vs 8.1%, no real difference.
+- FLAG_EMP_PHONE: 55,386 zeros (5.4% default), almost the same as the 55,374 people without a job. So it's just a copy of employment status.
+
+Leaning: drop all four.
+FLAG_WORK_PHONE (1: 9.6%, 0: 7.7%) and FLAG_PHONE (1: 7.0%, 0: 8.5%) have real gaps, in opposite directions.
+Still open: what they mean. The dictionary says "home phone" for both of them.
+
+ADDRESS MISMATCH (1 = different):
+- registered vs living city: 12.2% vs 7.7% (24,039 people with a mismatch)
+- registered vs work city: 10.6% vs 7.3%
+- living vs work city: 10.0% vs 7.7%
+- region versions are weak, gaps of only 0.3 to 1.2 points
+
+Guess, not tested: pensioners make the two work gaps look bigger than they are.
+Leaning: keep REG_CITY_NOT_LIVE_CITY only. Work city ones later, drop the region ones.
+
+REGION RATING:
+Home Credit's own score for the area. How they made it isn't documented.
+Found: 1 is 4.8%, 2 is 7.9%, 3 is 11.1%. The two versions correlate 0.95.
+Decided: never use both in the logistic model. If I use one, it's the W_CITY one.
+Leaning: test it later, because it judges the area and not the person (redlining risk).
+
+CORRELATION WITH TARGET:
+Correlation with a yes/no target looks tiny even for useful columns. Region rating is only 0.06 but default more than doubles from 1 to 3. It also underrates humps.
+So trust default rate per group plus the counts, not correlation alone.
+Ranking:
+- EXT_SOURCE_3: -0.179
+- EXT_SOURCE_2: -0.160
+- EXT_SOURCE_1: -0.155
+- age: -0.078
+- employment_years: -0.075
+
+Raw DAYS_EMPLOYED gives -0.045, which is the wrong sign because of 365243.
+
+MANY WEAK FEATURES:
+My question: what's the use of so many weak features?
+Weak but separate signals add up. Age alone goes from 4.9% to 11.6%, job length alone from 4.6% to 11.5%, both together from 3.6% to 12.8%.
+The gap between logistic regression and LightGBM will show how much interactions matter.
+
+MONOTONIC CONSTRAINTS (LightGBM):
+Forces the risk to move one way only.
+Fits age, years employed and LTV. Doesn't fit the humps (loan size, EMI, loan / installment).
+
+EXTERNAL SCORES (EXT_SOURCE_1, 2, 3):
+Found: they barely overlap (correlations 0.21, 0.19, 0.11), so no multicollinearity problem.
+EXT_SOURCE_1 correlates 0.60 with age and is 56% missing.
+Average score, women vs men:
+- EXT_SOURCE_1: 0.546 vs 0.407
+- the other two: 0.516 vs 0.511 and 0.514 vs 0.505, almost no gap
+
+My concern: these are third party scores and the source isn't documented. A bank is still responsible for the vendor scores it uses.
+Leaning: keep 2 and 3, test 1 later.
+
+FAIRNESS TEST ON EXT_SOURCE_1:
+Default rate by score band, low to high.
+
+| band | F default % | M default % | F count | M count |
+|---|---|---|---|---|
+| 1 (low) | 15.3 | 14.1 | 11,602 | 15,225 |
+| 2 | 9.0 | 8.3 | 17,122 | 9,704 |
+| 3 | 6.2 | 6.7 | 19,323 | 7,503 |
+| 4 | 4.7 | 5.1 | 20,815 | 6,013 |
+| 5 (high) | 2.9 | 4.1 | 22,778 | 4,046 |
+
+TODO: write what this means in my own words.
+
+MODEL vs POLICY:
+The model estimates the risk. Policy decides what to do about it.
+Protected traits stay out in both directions, so not to reject someone and not to favour them either.
+Age is the one exception, see DAYS_BIRTH for the rule.
+
+PLAN FOR THE MEMO:
+One table comparing model versions on Gini and on the approval gap between men and women. Nothing measured yet.
+- main
+- main + EXT_SOURCE_1
+- main + region
+- main + occupation
+- main + education
+- main without age
