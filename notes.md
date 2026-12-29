@@ -91,5 +91,65 @@ Leaning: keep Unemployed separate. Only 22 people, but 36% default, so it could 
 COLUMNS I MIGHT DROP:
 Leaning only, not final. 47 building columns, 20 document flags, 4 social circle columns.
 
-NOT CHECKED YET:
-AMT_ANNUITY by itself.
+AMT_ANNUITY:
+This is the EMI, the fixed regular payment.
+Found: another hump (read off the chart). About 7% at the low end, peak about 10% in group 7 of 10, under 6% at the top.
+It moves a lot with loan size: correlation of credit vs EMI is 0.77, credit vs goods price is 0.987.
+Leaning: keep AMT_CREDIT in bands and drop raw goods price and raw annuity. Goods price is still inside LTV, and annuity is still inside installment / income and loan / installment. This avoids multicollinearity in logistic regression.
+
+NAME_TYPE_SUITE:
+Found: the big groups are all between 7.4% and 8.2%, so it barely tells me anything.
+Other_B is 9.8%, but that's only 1,770 people (plus or minus about 1.4 points) and the dictionary doesn't say what it means.
+Missing: 1,292 people, 5.4% default.
+Leaning: drop it.
+Still open: are the missing ones revolving loans? Not checked.
+
+MARGIN OF ERROR (rule of thumb for small groups):
+2 * sqrt(rate * (1 - rate) / people)
+This is the plus or minus on one group's default rate. The smaller the group, the less I trust it.
+
+NAME_EDUCATION_TYPE:
+My guess: lower education means higher default. Correct.
+- lower secondary: 10.9% (3,816)
+- secondary: 8.9% (218,391)
+- incomplete higher: 8.5% (10,277)
+- higher: 5.4% (74,863)
+- academic degree: 1.8%, but only 164 people
+
+Leaning: leave it for later, then test if the gain is worth the fairness cost.
+
+NAME_FAMILY_STATUS:
+Found: married 7.6%, single 9.8%, civil marriage 9.9%, separated 8.2%, widow 5.8%. Unknown is only 2 people.
+Not sure what civil marriage means here. Hunch: couples who aren't registered. It behaves like single.
+Decided: keep civil marriage separate for now.
+Leaning: use family status for fairness checks only.
+
+Widow test:
+My theory: widows are older, so they are pensioners, so they default less.
+Checked: they are older (median age 59) and 58% are pensioners. But without pensioners they only go from 5.8% to 6.0%, so being a pensioner is not the reason. Age itself is the better suspect.
+Others without pensioners: single 10.5%, civil marriage 10.4%, separated 8.7%, married 8.0%.
+Age isn't everything either. Married and civil marriage are only 2 years apart in median age (43 vs 41) but the gap is still there.
+
+DAYS_BIRTH (age):
+Found: the cleanest slope so far. Default falls in every group from youngest to oldest, about 11.5% down to about 5% (read off the chart).
+Decided: use age in the main model where it's allowed, as one factor among many, so a strong young applicant can still get approved. Also run a version without age to see how much it adds.
+Rule to respect: US Regulation B 1002.6(b)(2) allows age in a statistically sound scoring system, as long as elderly applicants are not marked down for it. https://www.consumerfinance.gov/rules-policy/regulations/1002/6/
+To do: check that older applicants never lose points for age.
+
+NAME_HOUSING_TYPE:
+My guess: people who don't own a home default more, mostly because of age and partly because of EMI vs income.
+Default rate overall, then under 40 / 40 and over:
+- house or apartment: 7.8% (272,868, about 89%), 10.0% / 6.4%
+- with parents: 11.7% (14,840), 11.9% / 10.3%
+- municipal: 8.5% (11,183), 10.9% / 7.3%
+- rented: 12.3% (4,881), 13.0% / 10.6%
+- office: 6.6% (2,617), 7.5% / 5.7%
+- co-op: 7.9% (1,122), 9.9% / 5.0%
+
+Partly right. Only renters and people living with parents clearly default more.
+Age explains part of it. EMI vs income doesn't, it's 0.15 to 0.16 for every type.
+Housing still matters inside each age group, so leaning towards keeping it.
+Careful: the two age bands are wide, and I haven't checked how many people are in each one. Also "House / apartment" doesn't say the person owns it.
+
+NEXT:
+DAYS_EMPLOYED in bands, inside age groups.
