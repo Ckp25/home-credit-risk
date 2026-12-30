@@ -376,3 +376,59 @@ The rates above are one feature at a time and many will overlap. The real test i
 I think the weaker, less obvious features won't be inside EXT_SOURCE, so they'll add the most.
 My 3: has_bureau_record, debt to income, mortgage / car loan flags.
 I'd be wrong if card use and recent loans still add more than these.
+
+
+BUREAU BALANCE (bureau_balance.csv):
+One row is one past loan in one month. Status 0 = not late, 1 to 5 = later and later (5 also means sold or written off), C = closed, X = unknown.
+Covers 92,231 applicants (30%), so it's an add-on.
+C and X are 71% of rows, so don't count them as good months.
+Found, last 12 months: never late 7.7%, late in 1 month 10.8%, late in 2+ months 12.7%, over 30 days late 11.2% (only 2,321 people). How often matters more than how late.
+It catches people the "overdue on a recent loan" flag misses: 7.5% vs 10.8% among those without the flag.
+
+MODEL TABLE:
+One row per applicant, 307,511 rows. Bureau and bureau_balance are squashed first, then left joined to application.
+Blanks: really zero = 0. Doesn't apply = 0 plus a switch. Unknown = median plus a switch, learned from the training part only.
+Split 80/20 on TARGET. All scores below are 5-fold cross-validation on the training part. The test part is untouched.
+Humps (loan amount, income, debt to income) are split into 10 bands.
+CODE_GENDER is in the table for fairness checks only, never as a feature.
+
+FIRST LOGISTIC MODELS:
+| features | AUC | default % if safest 80% approved |
+|---|---|---|
+| external scores only (2 and 3) | 0.7105 | 5.51 |
+| small (12 columns) | 0.7330 | 5.22 |
+| everything | 0.7395 | 5.12 |
+| no external scores | 0.6907 | 5.86 |
+
+Approving everyone is about 8.1%.
+Small = EXT_SOURCE_2 and 3, card use, job length, loan to price, revolving, loan amount, age, closed loans, and the switches they need.
+Bureau adds 0.0403 to application alone, but only 0.0076 once the external scores are in. So those scores already cover about 80% of it.
+Going without external scores costs about 0.049 AUC, or about 7 more defaults per 1,000 approved loans compared to everything.
+Limitation: everyone here was already approved by Home Credit, so this isn't what would happen with all applicants.
+
+WHAT EACH BUREAU FEATURE IS WORTH:
+AUC lost when it's removed.
+
+| feature | with external scores | without |
+|---|---|---|
+| card use | 0.0026 | 0.0085 |
+| recent loans | 0.0001 | 0.0056 |
+| closed loans | 0.0005 | 0.0033 |
+| mortgage / car | 0.0009 | 0.0018 |
+| overdue on a recent loan | 0.0004 | 0.0018 |
+| debt to income | 0.0010 | 0.0015 |
+| late months | 0.0000 | 0.0010 |
+| microloan | 0.0009 | 0.0009 |
+| has bureau record | 0.0003 | 0.0006 |
+
+My prediction was has_bureau_record, debt to income and mortgage / car. Two of the three held up, but card use still beat them all.
+A strong feature on its own isn't always useful in the model. Recent loans goes from 5.8% to 18.1%, but the external scores already know it, except for people with 5+ (18.2% actual vs 14.6% predicted).
+
+BUILDING IT STEP BY STEP:
+My idea: start from the external scores, look at what they get wrong, then add the feature that explains it.
+Compare actual vs predicted default rate per group, not the correlation with the residuals.
+Added to external scores + card use, one at a time: job 0.0080, loan to price 0.0066, loan amount 0.0039, age 0.0035. Everything else was 0.0020 or less.
+No single feature moves AUC much, but together they do: 0.7105 to 0.7395.
+
+COME BACK TO:
+Redo the bureau features in pandas or polars to get to know the data better.
