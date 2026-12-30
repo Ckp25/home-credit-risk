@@ -276,3 +276,103 @@ One table comparing model versions on Gini and on the approval gap between men a
 - main + occupation
 - main + education
 - main without age
+
+
+BUREAU (bureau.csv):
+One row is one past loan with another lender, not one person. 1,716,428 loans, 305,811 people, going back 8 years at most.
+So everything has to be squashed to one row per person BEFORE joining to application. Joining first copies the applicant once per loan, and AVG(TARGET) becomes a default rate per loan, not per person.
+All default rates below are on application_train. 42,320 people in bureau aren't in it, most likely they're Kaggle's test set.
+
+NO BUREAU RECORD:
+My guess: riskier, partly because they're younger.
+Found: 44,020 applicants (14.3%) have no record. They default about 10.1% vs 7.8%.
+Half right. They are riskier, but age barely explains it: the gap is about 2.4 points overall and still about 2.2 at the same age. It shows up in every age band.
+Leaning: one has_bureau_record switch for the whole file. Don't fill missing people with 0 and leave it there, 0 recent loans means something else (5.8% default).
+Still open: how much they overlap with the 41,500 people with blank AMT_REQ_CREDIT_BUREAU columns.
+
+LOANS IN THE LAST YEAR:
+My idea: many loans in a short time means someone is scrambling for cash. Picked 365 days before looking at TARGET.
+Found: climbs at every step.
+
+| recent loans | people | default % |
+|---|---|---|
+| 0 | 111,729 | 5.8 |
+| 1 | 81,591 | 7.7 |
+| 2 | 40,344 | 9.1 |
+| 3 | 16,979 | 11.2 |
+| 4 | 6,994 | 13.4 |
+| 5+ | 5,854 | 18.1 |
+
+Better than the average gap between loans, which hides a sudden burst.
+Leaning: keep as a plain number, capped at 5.
+
+CARD USE (utilisation):
+Total card debt / total card limit, active cards only.
+My guess: not used is safest, heavy use is a red flag. Correct.
+
+| card use | people | default % |
+|---|---|---|
+| not used | 36,416 | 4.8 |
+| up to 30% | 14,255 | 5.9 |
+| 30-70% | 23,278 | 7.5 |
+| 70-100% | 47,885 | 11.4 |
+| over limit | 9,286 | 16.6 |
+
+Only covers 131,120 applicants (43%), so it needs its own has_usable_card switch.
+AMT_CREDIT_SUM is used as the full card limit. AMT_CREDIT_SUM_LIMIT looks like the credit left to use: debt + limit = full amount on at least 68% of active cards where the limit is above 0. Likely, not proven.
+
+OVERDUE:
+CREDIT_DAY_OVERDUE is days late on application day only (DPD), not over the loan's life. Only 0.25% of loans are above 0.
+AMT_CREDIT_MAX_OVERDUE looks back over the loan's life, but is 65.5% blank. Blank isn't the same as 0, because 470,650 loans have a real 0.
+Ever overdue is about 9.5% vs 6.8% for never. The amount barely matters.
+My point: compare over the same time frame. So only loans taken in the last 365 days:
+
+| recent loans | never overdue | not reported | overdue |
+|---|---|---|---|
+| 1 | 7.4 | 7.4 | 14.4 |
+| 2 | 8.6 | 8.7 | 14.9 |
+| 3+ | 11.6 | 13.6 | 20.4 |
+
+One recent loan that went overdue is worse than 3+ that didn't (14.4 vs 11.6).
+Leaning: keep "overdue on a recent loan" (8,960 people, about 16.6%), drop "ever overdue". The effect is similar in each row, so probably no interaction term needed.
+
+LOAN TYPE:
+My guess: microloans are riskier, people who need cash for everyday things. The risk is right, the reason isn't proven.
+- microloan: 20.1% (3,499)
+- car loan: 5.8% (19,575)
+- mortgage: 5.2% (14,325)
+
+Age doesn't explain microloans (median 45) or mortgages (median 37).
+Guess, not tested: mortgage and car lenders already checked these people carefully.
+Leaning: keep all three as flags. Microloan is rare, so it won't move AUC much.
+
+CLOSED LOANS:
+Without credit cards, and only loans with sensible dates.
+Found: no closed loans 10.6%. Among people who were never late: 1 loan 8.2%, 2-3 loans 7.0%, 4-7 loans 6.8%, 8+ loans 6.9%. Flat after about 2.
+Finishing loans is a good sign and taking new ones is a bad sign, so total number of loans would mix the two.
+Leaning: none / 1 / 2+. Check what it adds on top of age.
+
+DEBT TO INCOME:
+Total debt on active loans / income.
+Found: no debt 5.2%, up to 0.5x 7.8%, over 5x 9.3%. Most of the jump is between no debt and any debt.
+Unknown debt is 7.1% (10,636), so it gets its own group.
+Leaning: weak candidate. Check if it adds anything once card use is in.
+
+IDEAS THAT DIDN'T WORK:
+- Share of closed loans that ended 30+ days late. Being late on some loans wasn't riskier than never being late (6.4% to 6.6% vs 7.3%). Over 50% late was 9.1%, but only 7,039 people. Comparing people with a similar number of closed loans didn't explain it.
+- Bad debt status: only 21 loans.
+
+BUREAU COLUMNS TO DROP:
+- DAYS_CREDIT_UPDATE: goes up to +372, which is after the application (leakage).
+- AMT_ANNUITY: 71% blank.
+- AMT_CREDIT_SUM_LIMIT: see card use.
+- CREDIT_CURRENCY: probably almost all one currency. Not counted yet.
+
+Not tested against TARGET: oldest loan, Sold status, CNT_CREDIT_PROLONG.
+Sold loans were overdue at some point more than twice as often as closed ones (45.7% vs 21.2%, where reported).
+
+MY PREDICTION BEFORE TESTING WITH EXT_SOURCE:
+The rates above are one feature at a time and many will overlap. The real test is the AUC each one adds on top of age, phone, ID and EXT_SOURCE_2 and 3.
+I think the weaker, less obvious features won't be inside EXT_SOURCE, so they'll add the most.
+My 3: has_bureau_record, debt to income, mortgage / car loan flags.
+I'd be wrong if card use and recent loans still add more than these.
